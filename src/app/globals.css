@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  /* Interactive green: the logo's green, darkened to 4.7:1 on white (the logo's own #18A83A is only 3.1:1). */
+  --color-tp-green: #138628;
+  --color-tp-green-dark: #075B2A;   /* logo dark green */
+  --color-tp-brand: #18A83A;        /* logo green: decorative use, large type, dark backgrounds */
+  --color-tp-lime: #75E637;         /* logo accent */
+  --color-tp-ink: #101810;          /* logo near-black */
+  --color-tp-muted: #5b6168;
+  --color-tp-line: #e4e8e6;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+}
+
+body { @apply bg-white text-tp-ink antialiased; }
+
+/* Article typography shared by the editor and the public reader */
+.tp-prose { font-family: var(--font-serif); font-size: 1.125rem; line-height: 1.75; }
+.tp-prose h2 { font-family: var(--font-sans); font-size: 1.5rem; font-weight: 800; margin: 2rem 0 .75rem; }
+.tp-prose h3 { font-family: var(--font-sans); font-size: 1.25rem; font-weight: 700; margin: 1.5rem 0 .5rem; }
+.tp-prose h4 { font-family: var(--font-sans); font-weight: 700; margin: 1.25rem 0 .5rem; }
+.tp-prose p { margin: 0 0 1.1rem; }
+.tp-prose a { color: var(--color-tp-green); text-decoration: underline; }
+.tp-prose ul { list-style: disc; padding-left: 1.5rem; margin: 0 0 1.1rem; }
+.tp-prose ol { list-style: decimal; padding-left: 1.5rem; margin: 0 0 1.1rem; }
+.tp-prose blockquote { border-left: 4px solid var(--color-tp-green); padding-left: 1rem; margin: 1.5rem 0; font-style: italic; color: var(--color-tp-muted); }
+.tp-prose hr { margin: 2rem 0; border-color: var(--color-tp-line); }
+.tp-prose figure { margin: 1.5rem 0; }
+.tp-prose img { max-width: 100%; height: auto; border-radius: 4px; }
+.tp-prose figcaption { font-family: var(--font-sans); font-size: .8125rem; color: var(--color-tp-muted); margin-top: .4rem; }
+.tp-prose table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-family: var(--font-sans); font-size: .95rem; display: block; overflow-x: auto; }
+.tp-prose th, .tp-prose td { border: 1px solid var(--color-tp-line); padding: .5rem .75rem; text-align: left; }
+.tp-prose th { background: #f4f6f5; }
+.tp-prose iframe { width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; }
+.tp-prose [data-youtube-video] { margin: 1.5rem 0; }
+.ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #9aa1a8; float: left; height: 0; pointer-events: none; }
