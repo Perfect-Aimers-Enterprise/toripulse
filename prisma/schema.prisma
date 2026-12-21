@@ -1,0 +1,682 @@
+// ToriPulse - Stories That Move People
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Identity, roles, permissions ─────────────
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique
+  fullName        String
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  status          UserStatus @default(PENDING_VERIFICATION)
+  avatarUrl       String?
+  bio             String?
+  /// Null for ordinary readers. Staff are linked through CompanyStaff.
+  roleId          String?
+  role            Role?      @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  staffProfile    CompanyStaff?
+  isOwner         Boolean    @default(false)
+  passwordChangedAt DateTime?
+  failedLogins    Int        @default(0)
+  lockedUntil     DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  comments        Comment[]
+  likes           ArticleLike[]
+  notifications   Notification[]
+  tokens          AuthToken[]
+  auditLogs       AuditLog[]
+  notificationPref NotificationPreference?
+  newsletterSub   NewsletterSubscriber?
+
+  @@index([roleId])
+  @@index([status])
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  STAFF_INVITE
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique // e.g. CEO, MANAGING_EDITOR
+  name        String
+  description String?
+  isSystem    Boolean          @default(false) // predefined roles cannot be deleted
+  permissions RolePermission[]
+  users       User[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique // e.g. article.publish
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model CompanyStaff {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobTitle    String
+  department  String?
+  displayName String? // public editorial identity
+  publicBio   String?
+  isFeaturedAuthor Boolean @default(false)
+  /// Public author page at /author/<slug>. Off by default: staff privacy is opt-in.
+  isPublicProfile Boolean @default(false)
+  slug        String?   @unique
+  photoUrl    String?
+  photoPublicId String?
+  isCeo       Boolean   @default(false)
+  suspendedAt DateTime?
+  appointedById String?
+  appointedAt DateTime  @default(now())
+  articles    Article[]
+
+  @@index([isCeo])
+}
+
+// ───────────── Editorial ─────────────
+
+enum ArticleStatus {
+  DRAFT
+  IN_REVIEW
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  showOnHome  Boolean   @default(true)
+  seoTitle    String?
+  seoDescription String?
+  parentId    String?
+  parent      Category? @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[] @relation("CategoryTree")
+  articles    Article[]
+
+  @@index([isActive, sortOrder])
+}
+
+model Tag {
+  id       String       @id @default(cuid())
+  name     String
+  slug     String       @unique
+  articles ArticleTag[]
+}
+
+model Article {
+  id             String        @id @default(cuid())
+  title          String
+  slug           String        @unique
+  excerpt        String
+  /// Sanitised HTML rendered on the public site
+  contentHtml    String
+  /// Editor source document (JSON) used to re-open the article in the editor
+  contentJson    Json?
+  status         ArticleStatus @default(DRAFT)
+  categoryId     String
+  category       Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  authorId       String?
+  author         CompanyStaff? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  /// Alternative byline with no login, e.g. "ToriPulse Newsroom". Only one of authorId / editorialId is set.
+  editorialId    String?
+  editorial      EditorialIdentity? @relation(fields: [editorialId], references: [id], onDelete: SetNull)
+  featuredImageId String?
+  featuredImage  MediaAsset?   @relation("FeaturedImage", fields: [featuredImageId], references: [id], onDelete: SetNull)
+  isFeatured     Boolean       @default(false)
+  isTrending     Boolean       @default(false)
+  isEditorsPick  Boolean       @default(false)
+  seoTitle       String?
+  seoDescription String?
+  canonicalUrl   String?
+  ogImageUrl     String?
+  publishedAt    DateTime?
+  scheduledFor   DateTime?
+  notifySubscribers Boolean    @default(false)
+  /// Set once when new-story notifications have been dispatched (claimed atomically).
+  notifiedAt     DateTime?
+  viewCount      Int           @default(0)
+  likeCount      Int           @default(0)
+  commentCount   Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  tags       ArticleTag[]
+  revisions  ArticleRevision[]
+  comments   Comment[]
+  likes      ArticleLike[]
+  media      MediaAsset[]  @relation("ArticleMedia")
+  dailyViews ArticleDailyView[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId, status, publishedAt])
+  @@index([isFeatured, status])
+  @@index([isTrending, status])
+  @@index([scheduledFor])
+  @@index([authorId])
+  @@index([editorialId])
+}
+
+model ArticleTag {
+  articleId String
+  tagId     String
+  article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+  @@index([tagId])
+}
+
+model ArticleRevision {
+  id          String   @id @default(cuid())
+  articleId   String
+  article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  version     Int
+  title       String
+  excerpt     String
+  contentHtml String
+  contentJson Json?
+  editedById  String?
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@unique([articleId, version])
+}
+
+model MediaAsset {
+  id          String   @id @default(cuid())
+  publicId    String   @unique // Cloudinary public_id
+  url         String
+  width       Int?
+  height      Int?
+  format      String?
+  bytes       Int?
+  altText     String?
+  caption     String?
+  articleId   String?
+  article     Article? @relation("ArticleMedia", fields: [articleId], references: [id], onDelete: SetNull)
+  featuredFor Article[] @relation("FeaturedImage")
+  uploadedById String?
+  createdAt   DateTime @default(now())
+
+  @@index([articleId])
+}
+
+model ArticleDailyView {
+  articleId String
+  day       DateTime @db.Date
+  views     Int      @default(0)
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, day])
+  @@index([day])
+}
+
+// ───────────── Interaction ─────────────
+
+enum CommentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SPAM
+}
+
+model Comment {
+  id          String        @id @default(cuid())
+  articleId   String
+  article     Article       @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  userId      String?       // null => displayed as "Anonymous"
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  parentId    String?
+  parent      Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Comment[]     @relation("CommentReplies")
+  body        String        // stored as plain text, escaped on render
+  status      CommentStatus @default(PENDING)
+  /// Hash of IP + salt for rate limiting / abuse handling. Never a raw email or IP.
+  ipHash      String?
+  reportCount Int           @default(0)
+  reports     CommentReport[]
+  createdAt   DateTime      @default(now())
+
+  @@index([articleId, status, createdAt])
+  @@index([status])
+}
+
+model CommentReport {
+  id         String   @id @default(cuid())
+  commentId  String
+  comment    Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reporterId String?
+  reason     String
+  resolvedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([commentId])
+}
+
+model ArticleLike {
+  userId    String
+  articleId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, articleId])
+  @@index([articleId])
+}
+
+// ───────────── Notifications ─────────────
+
+enum NotificationType {
+  NEW_ARTICLE
+  ANNOUNCEMENT
+  NEWSLETTER
+  SYSTEM
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String?
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+model NotificationPreference {
+  userId          String  @id
+  user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inSiteNewArticles Boolean @default(true)
+  announcements     Boolean @default(true)
+  commentReplies    Boolean @default(true)
+}
+
+// ───────────── Newsletter ─────────────
+
+enum SubscriberStatus {
+  PENDING
+  ACTIVE
+  UNSUBSCRIBED
+  BOUNCED
+}
+
+model NewsletterSubscriber {
+  id             String           @id @default(cuid())
+  email          String           @unique
+  status         SubscriberStatus @default(PENDING)
+  userId         String?          @unique
+  user           User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  segments       String[]         // category slugs / interest segments
+  source         String?          // footer, popup, homepage, register
+  consentAt      DateTime?
+  consentText    String?
+  verifyTokenHash String?         @unique
+  verifyExpiresAt DateTime?
+  unsubscribeToken String         @unique @default(cuid())
+  verifiedAt     DateTime?
+  unsubscribedAt DateTime?
+  createdAt      DateTime         @default(now())
+  deliveries     NewsletterDelivery[]
+
+  @@index([status])
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+}
+
+model NewsletterCampaign {
+  id          String         @id @default(cuid())
+  subject     String
+  contentHtml String
+  segment     String?        // null => all active subscribers
+  status      CampaignStatus @default(DRAFT)
+  scheduledFor DateTime?
+  sentAt      DateTime?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  deliveries  NewsletterDelivery[]
+}
+
+model NewsletterDelivery {
+  id           String   @id @default(cuid())
+  campaignId   String
+  subscriberId String
+  campaign     NewsletterCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  subscriber   NewsletterSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  status       String   // SENT | FAILED
+  error        String?
+  sentAt       DateTime @default(now())
+
+  @@unique([campaignId, subscriberId])
+}
+
+// ───────────── Advertising ─────────────
+
+enum AdFormat {
+  IMAGE_BANNER
+  GOOGLE_ADSENSE
+  CUSTOM_HTML_DISABLED
+}
+
+model AdvertisementSlot {
+  id            String   @id @default(cuid())
+  code          String   @unique // stable slot ID, e.g. HOME_TOP_LEADERBOARD
+  name          String
+  description   String?
+  width         Int
+  height        Int
+  mobileWidth   Int?
+  mobileHeight  Int?
+  /// Price per day in kobo (minor units). Integers only - never floats for money.
+  pricePerDayKobo Int
+  allowedDurationsDays Int[] // booking duration options
+  format        AdFormat @default(IMAGE_BANNER)
+  priority      Int      @default(0)
+  isAvailable   Boolean  @default(true)
+  adsenseEnabled Boolean @default(false)
+  adsenseSlotId String?  // public AdSense ad unit ID
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  bookings AdvertisementBooking[]
+}
+
+model Advertiser {
+  id          String   @id @default(cuid())
+  companyName String
+  contactName String
+  email       String
+  phone       String
+  createdAt   DateTime @default(now())
+  bookings    AdvertisementBooking[]
+
+  @@index([email])
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  AWAITING_APPROVAL
+  CORRECTION_REQUESTED
+  APPROVED
+  ACTIVE
+  PAUSED
+  REJECTED
+  EXPIRED
+  REFUNDED
+}
+
+model AdvertisementBooking {
+  id           String        @id @default(cuid())
+  reference    String        @unique
+  /// Unguessable token for the advertiser's status/corrections page.
+  accessToken  String        @unique
+  slotId       String
+  slot         AdvertisementSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  advertiserId String
+  advertiser   Advertiser    @relation(fields: [advertiserId], references: [id], onDelete: Restrict)
+  status       BookingStatus @default(PENDING_PAYMENT)
+  startDate    DateTime      @db.Date
+  durationDays Int
+  /// Computed server-side: startDate + durationDays. Used for overlap checks.
+  endDate      DateTime      @db.Date
+  totalKobo    Int
+  notes        String?
+  adminNotes   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  advertisement Advertisement?
+  payments      Payment[]
+
+  @@index([slotId, startDate, endDate])
+  @@index([status])
+}
+
+model Advertisement {
+  id          String   @id @default(cuid())
+  bookingId   String   @unique
+  booking     AdvertisementBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  destinationUrl String
+  imagePublicId String
+  imageUrl    String
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  isActive    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  dailyStats  AdvertisementDailyStat[]
+}
+
+model AdvertisementDailyStat {
+  advertisementId String
+  day             DateTime @db.Date
+  impressions     Int      @default(0)
+  clicks          Int      @default(0)
+  advertisement   Advertisement @relation(fields: [advertisementId], references: [id], onDelete: Cascade)
+
+  @@id([advertisementId, day])
+}
+
+// ───────────── Payments ─────────────
+
+enum PaymentStatus {
+  INITIALIZED
+  SUCCESS
+  FAILED
+  ABANDONED
+  REFUNDED
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  reference     String        @unique // our transaction reference, sent to Paystack
+  bookingId     String
+  booking       AdvertisementBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  amountKobo    Int
+  currency      String        @default("NGN")
+  status        PaymentStatus @default(INITIALIZED)
+  paystackTransactionId String? @unique
+  splitGroupCode String?      // Paystack split code used for this payment
+  verifiedAt    DateTime?
+  failureReason String?
+  /// Our idempotency key for the Paystack refund (RF-<payment reference>). Reusing it can never create a second refund.
+  refundReference String?       @unique
+  /// Paystack refund status: pending | processing | processed | failed | needs-attention
+  refundStatus  String?
+  refundedAt    DateTime?
+  refundNote    String?
+  rawVerification Json?
+  createdAt     DateTime      @default(now())
+  allocations   PaymentAllocation[]
+
+  @@index([status])
+}
+
+/// Idempotency ledger for webhook events: each Paystack event id is processed once.
+model ProcessedWebhookEvent {
+  id          String   @id // provider event key
+  receivedAt  DateTime @default(now())
+}
+
+model PaystackSubaccount {
+  id             String   @id @default(cuid())
+  label          String
+  subaccountCode String   @unique // ACCT_xxx - public identifier, not a secret
+  /// Whole percent (Paystack rejects decimal percentage shares). Active shares must total 100.
+  sharePercent   Int
+  priority       Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  allocations    PaymentAllocation[]
+}
+
+/// A versioned snapshot of the split configuration pushed to Paystack as a split group.
+model SplitConfigVersion {
+  id         String   @id @default(cuid())
+  splitCode  String   @unique // Paystack SPL_xxx
+  snapshot   Json
+  isCurrent  Boolean  @default(false)
+  createdById String?
+  createdAt  DateTime @default(now())
+}
+
+model PaymentAllocation {
+  id           String   @id @default(cuid())
+  paymentId    String
+  payment      Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  subaccountId String
+  subaccount   PaystackSubaccount @relation(fields: [subaccountId], references: [id], onDelete: Restrict)
+  sharePercent Int
+  amountKobo   Int
+
+  @@unique([paymentId, subaccountId])
+}
+
+// ───────────── Operations ─────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String   // e.g. article.publish
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  ipHash     String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  topic     String   // GENERAL | BUSINESS | ADVERTISING | EDITORIAL
+  name      String
+  email     String
+  subject   String
+  message   String
+  handledAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model SiteSettings {
+  key       String   @id // single-purpose keys: company, homepage, seo, email, ads, popup
+  value     Json
+  updatedAt DateTime @updatedAt
+  updatedById String?
+}
+
+model HomepageSection {
+  id        String   @id @default(cuid())
+  key       String   @unique // e.g. trending, editors-picks, category:politics
+  title     String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  itemLimit Int      @default(6)
+}
+
+/// Sliding/fixed window rate-limit hits. Purge rows older than 1 day via a scheduled job.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
+/// First-party, cookieless visit log. No IP or user agent is stored: visitorHash is a one-way hash
+/// that includes a salt which changes every day, so visitors can't be tracked across days.
+/// Purge rows older than ~400 days (the daily cleanup job does this).
+model PageView {
+  id            String   @id @default(cuid())
+  at            DateTime @default(now())
+  day           DateTime @db.Date
+  path          String
+  visitorHash   String
+  /// direct | search | social | email | referral | internal
+  source        String
+  sourceDetail  String?
+  device        String   // mobile | tablet | desktop
+
+  @@index([day])
+  @@index([day, visitorHash])
+  @@index([path, day])
+}
+
+/// A byline that isn't a person with a login (e.g. "ToriPulse Newsroom", "Wire desk").
+model EditorialIdentity {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  bio           String?
+  photoUrl      String?
+  photoPublicId String?
+  isActive      Boolean  @default(true)
+  isFeatured    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  articles      Article[]
+}
