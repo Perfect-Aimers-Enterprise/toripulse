@@ -53,5 +53,10 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.19.0",
     "typescript": "^5.9.0"
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "esbuild@0.28.2": true,
+    "prisma@7.10.1": true
   }
 }

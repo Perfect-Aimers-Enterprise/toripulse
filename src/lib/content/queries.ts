@@ -33,7 +33,7 @@ export type HomeAuthor = { key: string; name: string; bio: string | null; photoU
 const EMPTY_HOME = { lead: null as CardArticle | null, secondary: [] as CardArticle[], recent: [] as CardArticle[], trending: [] as CardArticle[], picks: [] as CardArticle[], mostRead: [] as CardArticle[], sections: [] as { category: { id: string; name: string; slug: string }; articles: CardArticle[] }[], authors: [] as HomeAuthor[] };
 
 export async function getHomepage(): Promise<typeof EMPTY_HOME> {
-  return buildSafe(async () => {
+  return buildSafe<typeof EMPTY_HOME>(async () => {
     const where = live();
     const [featured, latest, trending, picks, weekly, cats, staff, idents] = await Promise.all([
       db.article.findMany({ where: { ...where, isFeatured: true }, orderBy: newest, take: 1, select: cardSelect }),
