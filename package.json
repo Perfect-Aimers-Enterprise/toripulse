@@ -5,7 +5,7 @@
   "description": "ToriPulse - Stories That Move People. Nigerian digital media and publishing platform.",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && prisma migrate && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
