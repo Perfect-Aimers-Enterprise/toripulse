@@ -18,7 +18,6 @@ export default async function EditArticle({ params, searchParams }: { params: Pr
   });
   if (!a) notFound();
   const opts = await articleFormOptions(me);
-  const opts = await articleFormOptions(me);
   console.log("OPTIONS SERIALIZATION TEST");
   console.log(JSON.stringify(opts));
   console.log("ARTICLE SERIALIZATION TEST");
