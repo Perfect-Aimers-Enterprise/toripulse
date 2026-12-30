@@ -31,7 +31,9 @@ export function RichTextEditor({
     ],
     content: (initialJson as object) ?? initialHtml ?? "",
     editorProps: { attributes: { class: "tp-prose min-h-[420px] rounded-b border border-tp-line bg-white p-4 outline-none focus:border-tp-green" } },
-    onUpdate: ({ editor }) => onChange({ html: editor.getHTML(), json: editor.getJSON() }),
+    // ProseMirror gives `attrs` objects a null prototype. React cannot send those to a Server Action as plain
+    // data (they arrive as opaque client references and Prisma throws), so convert to plain JSON here.
+    onUpdate: ({ editor }) => onChange({ html: editor.getHTML(), json: JSON.parse(JSON.stringify(editor.getJSON())) }),
   });
 
   if (!editor) return <div className="min-h-[460px] rounded border border-tp-line bg-gray-50" />;
