@@ -18,10 +18,6 @@ export default async function EditArticle({ params, searchParams }: { params: Pr
   });
   if (!a) notFound();
   const opts = await articleFormOptions(me);
-  console.log("OPTIONS SERIALIZATION TEST");
-  console.log(JSON.stringify(opts));
-  console.log("ARTICLE SERIALIZATION TEST");
-  console.log(JSON.stringify(a));
   
   const editors = await db.user.findMany({ where: { id: { in: a.revisions.map((r) => r.editedById).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } });
   const nameOf = (uid: string | null) => editors.find((e) => e.id === uid)?.fullName ?? "Unknown";
